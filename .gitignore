@@ -1,0 +1,36 @@
+# build
+target/
+build/
+out/
+*.class
+
+# java
+.idea/
+*.iml
+*.log
+logs/
+
+# frontend
+node_modules/
+dist/
+.vite/
+*.local
+
+# android
+.gradle/
+.kotlin/
+local.properties
+captures/
+.externalNativeBuild/
+.cxx/
+*.apk
+*.aab
+
+# os
+.DS_Store
+Thumbs.db
+
+# 仓库仅提交 assets、三个工程目录与 README
+/.vscode
+/db
+/docs
