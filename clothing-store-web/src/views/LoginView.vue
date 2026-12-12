@@ -200,9 +200,9 @@ async function finishLogin() {
   }
   exchanging.value = true
   try {
-    const user = await exchangeQrSession(session.value.ticket, session.value.secret)
-    auth.setUser(user)
-    nickname.value = user.nickname || user.username
+    const result = await exchangeQrSession(session.value.ticket, session.value.secret)
+    auth.setSession(result.user, result.accessToken)
+    nickname.value = result.user.nickname || result.user.username
     clearStored()
     phase.value = 'CONFIRMED'
     redirectTimer = window.setTimeout(() => router.replace(redirectTarget()), 1100)

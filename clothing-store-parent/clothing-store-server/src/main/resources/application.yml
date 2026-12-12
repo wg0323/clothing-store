@@ -33,15 +33,46 @@ springdoc:
     path: /swagger-ui.html
 
 app:
-  auth:
-    jwt-secret: ${JWT_SECRET:clothing-store-dev-only-secret-key-32bytes-min}
-    access-ttl-seconds: 900
-    refresh-ttl-seconds: 604800
-    cookie-secure: false
+  qr:
     web-base-url: ${WEB_BASE_URL:http://localhost:5173}
-    qr-ttl-seconds: 180
-    qr-confirm-ttl-seconds: 60
-    qr-poll-interval-ms: 1200
+    ttl-seconds: 180
+    confirm-ttl-seconds: 60
+    poll-interval-ms: 1200
+  auth:
+    issuer: clothing-store
+    key-id: k1
+    secret: ${AUTH_SECRET:clothing-store-dev-only-secret-key-32bytes-min}
+    clock-skew: 60s
+    refresh-grace: 30s
+    max-sessions-per-client: 5
+    long-to-string: true
+    must-change-password-whitelist:
+      - /api/app/auth/**
+      - /api/web/auth/**
+    permit-paths:
+      - /api/auth/qr/**
+    cookie:
+      secure: true
+      same-site: Strict
+    captcha:
+      enabled: false
+    clients:
+      app:
+        path: /api/app/auth
+        audience: app
+        transport: body
+        grants: [password]
+        access-ttl: 15m
+        refresh-idle-ttl: 7d
+        refresh-absolute-ttl: 7d
+      web:
+        path: /api/web/auth
+        audience: web
+        transport: cookie
+        grants: []
+        access-ttl: 15m
+        refresh-idle-ttl: 7d
+        refresh-absolute-ttl: 7d
 
 logging:
   level:

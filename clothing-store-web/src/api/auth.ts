@@ -24,6 +24,12 @@ export interface QrStatus {
   nickname: string | null
 }
 
+export interface QrExchange {
+  user: User
+  accessToken: string
+  expiresIn: number
+}
+
 export function createQrSession(): Promise<QrSessionCreated> {
   return request<QrSessionCreated>({ url: '/auth/qr/sessions', method: 'post' })
 }
@@ -36,8 +42,8 @@ export function getQrStatus(ticket: string, secret: string): Promise<QrStatus> {
   })
 }
 
-export function exchangeQrSession(ticket: string, secret: string): Promise<User> {
-  return request<User>({
+export function exchangeQrSession(ticket: string, secret: string): Promise<QrExchange> {
+  return request<QrExchange>({
     url: `/auth/qr/sessions/${encodeURIComponent(ticket)}/exchange`,
     method: 'post',
     headers: { 'X-QR-Secret': secret }

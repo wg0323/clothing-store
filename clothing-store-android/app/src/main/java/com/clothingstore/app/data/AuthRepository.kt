@@ -23,7 +23,10 @@ class AuthRepository(
     }
 
     suspend fun login(username: String, password: String) {
-        val token = unwrap { api.login(LoginRequest(username.trim(), password)) }
+        val token = unwrap {
+            api.login(LoginRequest(username = username.trim(), password = password,
+                deviceId = tokenManager.requireDeviceId()))
+        }
         tokenManager.save(token)
         try {
             _session.value = unwrap { api.me() }
@@ -36,7 +39,7 @@ class AuthRepository(
     suspend fun logout() {
         val refresh = tokenManager.refreshToken
         if (refresh != null) {
-            runCatching { api.logout(RefreshRequest(refresh)) }
+            runCatching { api.logout(RefreshRequest(refresh, tokenManager.requireDeviceId())) }
         }
         tokenManager.clear()
         _session.value = null

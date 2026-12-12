@@ -1,6 +1,6 @@
 package com.clothingstore.auth.service;
 
-import com.clothingstore.auth.vo.QrExchangeVO;
+import com.clothingstore.auth.model.QrExchangeResult;
 import com.clothingstore.auth.vo.QrScanVO;
 import com.clothingstore.auth.vo.QrSessionCreatedVO;
 import com.clothingstore.auth.vo.QrStatusVO;
@@ -17,5 +17,5 @@ public interface QrLoginService {
 
     void cancel(String ticket, Long userId);
 
-    QrExchangeVO exchange(String ticket, String secret, String ip, String userAgent);
+    QrExchangeResult exchange(String ticket, String secret, String ip, String userAgent);
 }

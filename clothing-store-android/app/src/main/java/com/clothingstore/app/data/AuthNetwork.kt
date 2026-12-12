@@ -40,7 +40,9 @@ class TokenAuthenticator(
             }
             val refresh = tokenManager.refreshToken ?: return null
             val result = runBlocking {
-                runCatching { refreshApi.refresh(RefreshRequest(refresh)) }.getOrNull()
+                runCatching {
+                    refreshApi.refresh(RefreshRequest(refresh, tokenManager.requireDeviceId()))
+                }.getOrNull()
             }
             val data = result?.data
             if (result == null || result.code != 0 || data == null) {

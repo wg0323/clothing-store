@@ -7,25 +7,25 @@ import retrofit2.http.Path
 
 interface AuthApi {
 
-    @POST("api/auth/login")
+    @POST("api/app/auth/login")
     suspend fun login(@Body body: LoginRequest): ApiResult<TokenResponse>
 
-    @POST("api/auth/refresh")
+    @POST("api/app/auth/refresh")
     suspend fun refresh(@Body body: RefreshRequest): ApiResult<TokenResponse>
 
-    @POST("api/auth/logout")
+    @POST("api/app/auth/logout")
     suspend fun logout(@Body body: RefreshRequest): ApiResult<Unit>
 
     @GET("api/auth/me")
     suspend fun me(): ApiResult<UserDto>
 
-    @POST("api/auth/qr/sessions/{ticket}/scan")
+    @POST("api/app/qr/{ticket}/scan")
     suspend fun scan(@Path("ticket") ticket: String, @Body body: QrScanRequest): ApiResult<QrScanResponse>
 
-    @POST("api/auth/qr/sessions/{ticket}/confirm")
+    @POST("api/app/qr/{ticket}/confirm")
     suspend fun confirm(@Path("ticket") ticket: String): ApiResult<Unit>
 
-    @POST("api/auth/qr/sessions/{ticket}/cancel")
+    @POST("api/app/qr/{ticket}/cancel")
     suspend fun cancel(@Path("ticket") ticket: String): ApiResult<Unit>
 }
 

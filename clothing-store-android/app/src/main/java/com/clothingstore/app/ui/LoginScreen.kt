@@ -63,7 +63,12 @@ fun LoginScreen(container: AppContainer, onLoggedIn: () -> Unit) {
                 container.authRepository.login(username, password)
                 onLoggedIn()
             } catch (exception: ApiException) {
-                error = if (exception.code == 40100) "Incorrect username or password" else exception.message
+                error = when (exception.code) {
+                    40104 -> "Incorrect username or password"
+                    40105 -> "This account has been disabled"
+                    40111 -> "Too many attempts. Try again later."
+                    else -> exception.message
+                }
             } catch (exception: Exception) {
                 error = "Cannot reach the server. Check the backend address."
             } finally {

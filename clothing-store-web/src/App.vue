@@ -6,7 +6,7 @@ import { useAuthStore } from '@/stores/auth'
 const auth = useAuthStore()
 
 onMounted(() => {
-  auth.fetchMe()
+  auth.bootstrap()
 })
 </script>
 

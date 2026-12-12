@@ -7,12 +7,15 @@ data class ApiResult<T>(
 )
 
 data class LoginRequest(
+    val grantType: String = "password",
     val username: String,
-    val password: String
+    val password: String,
+    val deviceId: String
 )
 
 data class RefreshRequest(
-    val refreshToken: String
+    val refreshToken: String,
+    val deviceId: String
 )
 
 data class TokenResponse(

@@ -3,27 +3,29 @@ package com.clothingstore.auth.service.impl;
 import cn.hutool.crypto.digest.DigestUtil;
 import cn.hutool.http.useragent.UserAgent;
 import cn.hutool.http.useragent.UserAgentUtil;
+import com.clothingstore.auth.config.QrProperties;
 import com.clothingstore.auth.enums.LoginType;
 import com.clothingstore.auth.enums.QrStatus;
+import com.clothingstore.auth.model.QrExchangeResult;
 import com.clothingstore.auth.service.LoginLogService;
 import com.clothingstore.auth.service.QrLoginService;
-import com.clothingstore.auth.service.TokenService;
 import com.clothingstore.auth.store.QrSessionStore;
 import com.clothingstore.auth.store.QrSessionStore.ExchangeResult;
 import com.clothingstore.auth.store.QrSessionStore.QrSession;
 import com.clothingstore.auth.store.QrSessionStore.Transition;
 import com.clothingstore.auth.store.RateLimitStore;
-import com.clothingstore.auth.vo.QrExchangeVO;
+import com.clothingstore.auth.support.AuthClients;
 import com.clothingstore.auth.vo.QrScanVO;
 import com.clothingstore.auth.vo.QrSessionCreatedVO;
 import com.clothingstore.auth.vo.QrStatusVO;
-import com.clothingstore.auth.vo.TokenVO;
 import com.clothingstore.common.enums.ClientType;
 import com.clothingstore.common.exception.BizException;
 import com.clothingstore.common.exception.ErrorCode;
-import com.clothingstore.framework.security.AuthProperties;
 import com.clothingstore.user.entity.UserDO;
 import com.clothingstore.user.service.UserService;
+import com.example.auth.core.model.AuthPrincipal;
+import com.example.auth.core.model.LoginResult;
+import com.example.auth.core.session.AuthLoginService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.util.StringUtils;
@@ -45,9 +47,9 @@ public class QrLoginServiceImpl implements QrLoginService {
 
     private final QrSessionStore sessionStore;
     private final RateLimitStore rateLimitStore;
-    private final AuthProperties authProperties;
+    private final QrProperties qrProperties;
     private final UserService userService;
-    private final TokenService tokenService;
+    private final AuthLoginService authLoginService;
     private final LoginLogService loginLogService;
 
     @Override
@@ -58,10 +60,10 @@ public class QrLoginServiceImpl implements QrLoginService {
         String ticket = randomToken(24);
         String secret = randomToken(32);
         sessionStore.create(ticket, DigestUtil.sha256Hex(secret), describeUserAgent(userAgent), maskIp(ip),
-                Duration.ofSeconds(authProperties.getQrTtlSeconds()));
-        String qrContent = authProperties.getWebBaseUrl() + "/login?qr=" + ticket;
+                Duration.ofSeconds(qrProperties.getTtlSeconds()));
+        String qrContent = qrProperties.getWebBaseUrl() + "/login?qr=" + ticket;
         return new QrSessionCreatedVO(ticket, secret, qrContent,
-                authProperties.getQrTtlSeconds(), authProperties.getQrPollIntervalMs());
+                qrProperties.getTtlSeconds(), qrProperties.getPollIntervalMs());
     }
 
     @Override
@@ -74,20 +76,20 @@ public class QrLoginServiceImpl implements QrLoginService {
             nickname = user.getNickname();
         }
         return new QrStatusVO(session.status() == null ? null : session.status().name(),
-                session.ttlMillis() / 1000, session.device(), nickname);
+                (int) (session.ttlMillis() / 1000), session.device(), nickname);
     }
 
     @Override
     public QrScanVO scan(String ticket, Long userId, String device, String ip) {
         throwIfNotOk(sessionStore.scan(ticket, userId, device, ip));
         QrSession session = requireSession(ticket);
-        return new QrScanVO(session.webAgent(), session.webIp(), session.ttlMillis() / 1000);
+        return new QrScanVO(session.webAgent(), session.webIp(), (int) (session.ttlMillis() / 1000));
     }
 
     @Override
     public void confirm(String ticket, Long userId) {
         throwIfNotOk(sessionStore.confirm(ticket, userId,
-                Duration.ofSeconds(authProperties.getQrConfirmTtlSeconds())));
+                Duration.ofSeconds(qrProperties.getConfirmTtlSeconds())));
     }
 
     @Override
@@ -96,7 +98,7 @@ public class QrLoginServiceImpl implements QrLoginService {
     }
 
     @Override
-    public QrExchangeVO exchange(String ticket, String secret, String ip, String userAgent) {
+    public QrExchangeResult exchange(String ticket, String secret, String ip, String userAgent) {
         if (!StringUtils.hasText(secret)) {
             throw new BizException(ErrorCode.FORBIDDEN);
         }
@@ -111,9 +113,11 @@ public class QrLoginServiceImpl implements QrLoginService {
         throwIfNotOk(result.transition());
 
         UserDO user = userService.requireById(result.userId());
-        TokenVO token = tokenService.issue(user.getId(), user.getNickname(), ClientType.WEB);
+        LoginResult login = authLoginService.loginVerified(
+                AuthPrincipal.of(user.getId(), user.getNickname()),
+                AuthClients.WEB, null, ip, userAgent, user.getUsername());
         loginLogService.record(user.getId(), ClientType.WEB, LoginType.QR, true, null, ip, userAgent);
-        return new QrExchangeVO(userService.toVO(user), token);
+        return new QrExchangeResult(userService.toVO(user), login.tokens());
     }
 
     private QrSession requireSession(String ticket) {

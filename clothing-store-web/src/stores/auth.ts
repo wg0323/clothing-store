@@ -1,15 +1,18 @@
 import { defineStore } from 'pinia'
 import { ref } from 'vue'
-import { request } from '@/api/http'
+import { ensureSession, request, setAccessToken } from '@/api/http'
 import type { User } from '@/api/auth'
 
 export const useAuthStore = defineStore('auth', () => {
   const user = ref<User | null>(null)
   const loaded = ref(false)
 
-  async function fetchMe() {
+  /** 启动时用 refresh Cookie 换 access token，再取当前用户 */
+  async function bootstrap() {
     try {
-      user.value = await request<User>({ url: '/auth/me', method: 'get' })
+      if (await ensureSession()) {
+        user.value = await request<User>({ url: '/auth/me', method: 'get' })
+      }
     } catch {
       user.value = null
     } finally {
@@ -17,18 +20,22 @@ export const useAuthStore = defineStore('auth', () => {
     }
   }
 
-  function setUser(next: User | null) {
+  function setSession(next: User, token: string) {
+    setAccessToken(token)
     user.value = next
     loaded.value = true
   }
 
   async function logout() {
     try {
-      await request<void>({ url: '/auth/logout', method: 'post' })
+      await request<void>({ url: '/web/auth/logout', method: 'post' })
+    } catch {
+      // 会话已失效时也要清掉本地状态
     } finally {
+      setAccessToken(null)
       user.value = null
     }
   }
 
-  return { user, loaded, fetchMe, setUser, logout }
+  return { user, loaded, bootstrap, setSession, logout }
 })

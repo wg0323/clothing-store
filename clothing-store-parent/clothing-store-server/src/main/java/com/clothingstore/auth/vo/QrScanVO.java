@@ -6,5 +6,5 @@ import io.swagger.v3.oas.annotations.media.Schema;
 public record QrScanVO(
         @Schema(description = "发起登录的浏览器") String webAgent,
         @Schema(description = "发起登录的 IP，末段已打码") String webIp,
-        @Schema(description = "剩余有效期（秒）") long expiresIn) {
+        @Schema(description = "剩余有效期（秒）") int expiresIn) {
 }

@@ -12,7 +12,46 @@ const http = axios.create({
   withCredentials: true
 })
 
-let refreshPromise: Promise<unknown> | null = null
+/** access token 只放内存，刷新页面后靠 HttpOnly refresh Cookie 重新换取 */
+let accessToken: string | null = null
+let refreshPromise: Promise<string | null> | null = null
+
+export function setAccessToken(token: string | null) {
+  accessToken = token
+}
+
+http.interceptors.request.use((config) => {
+  if (accessToken) {
+    config.headers.set('Authorization', `Bearer ${accessToken}`)
+  }
+  return config
+})
+
+function refreshSession(): Promise<string | null> {
+  if (!refreshPromise) {
+    refreshPromise = http
+      .post<ApiResult<{ accessToken: string }>>('/web/auth/refresh')
+      .then((response) => {
+        accessToken = response.data.data.accessToken
+        return accessToken
+      })
+      .catch(() => {
+        accessToken = null
+        return null
+      })
+      .finally(() => {
+        refreshPromise = null
+      })
+  }
+  return refreshPromise
+}
+
+export async function ensureSession(): Promise<boolean> {
+  if (accessToken) {
+    return true
+  }
+  return (await refreshSession()) !== null
+}
 
 http.interceptors.response.use(
   (response) => response,
@@ -22,16 +61,8 @@ http.interceptors.response.use(
     const url = config?.url ?? ''
     if (status === 401 && config && !config.__retried && !url.includes('/auth/refresh') && !url.includes('/auth/login')) {
       config.__retried = true
-      if (!refreshPromise) {
-        refreshPromise = http.post('/auth/refresh').finally(() => {
-          refreshPromise = null
-        })
-      }
-      try {
-        await refreshPromise
+      if (await refreshSession()) {
         return http.request(config)
-      } catch {
-        return Promise.reject(error)
       }
     }
     return Promise.reject(error)

@@ -10,10 +10,20 @@ class TokenManager(private val store: TokenStore) {
     var refreshToken: String? = null
         private set
 
+    @Volatile
+    var deviceId: String? = null
+        private set
+
     suspend fun load() {
         val tokens = store.read()
         accessToken = tokens.access
         refreshToken = tokens.refresh
+        deviceId = store.readDeviceId()
+    }
+
+    suspend fun requireDeviceId(): String {
+        deviceId?.let { return it }
+        return store.readDeviceId().also { deviceId = it }
     }
 
     suspend fun save(token: TokenResponse) {

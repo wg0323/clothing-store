@@ -24,12 +24,12 @@
 ### 核心功能
 
 - [x] 浏览器出码，二维码带 180 秒有效期与独立浏览器凭据
-- [x] Android 账号密码登录，JWT + Refresh Token 轮换
+- [x] Android 账号密码登录，由 auth-starter 签发 access + refresh，刷新轮换与重放检测
 - [x] Android 扫码、确认、取消，手机端展示网页端浏览器与 IP
 - [x] Web 轮询五态：等待、已扫描、已确认、已取消、已过期
 - [x] Redis + Lua 原子状态迁移，兑换一次性消费，并发只有一个成功
-- [x] Web 会话使用 HttpOnly Cookie，Android 使用 Bearer
-- [x] 登录审计表、账号密码失败限流、出码与兑换限流
+- [x] Web 会话只持有内存 access token + HttpOnly refresh Cookie，Android 用 Bearer
+- [x] 登录审计（`auth_audit_log`）、IP 维度失败封禁、出码与兑换限流
 - [x] Web 首页、分类、详情、购物车、扫码登录页按 Figma 还原
 - [x] Android 首页、详情、结算、个人页、扫码页
 - [ ] 真机相机扫真实二维码（模拟器无摄像头，本轮用调试手动输入验证协议链路）
@@ -51,7 +51,8 @@ Android 扫码确认弹层：
 | 运行环境 | JDK | 17.0.21（Temurin） |
 | 构建 | Maven | 3.9.8 |
 | 后端框架 | Spring Boot | 3.5.16 |
-| 安全 | Spring Security + jjwt | Spring Security 6.5.x（Boot BOM 管理）/ jjwt 0.13.0 |
+| 安全 | Spring Security（auth-starter 托管） | 6.5.x（Boot BOM 管理） |
+| 认证 | auth-starter | 1.0.0（需本地 `mvn install`） |
 | 持久层 | MyBatis-Plus | 3.5.19 |
 | 数据库 | MySQL | 8.0.37 |
 | 缓存 | Redis | 8.6.3 |
@@ -72,7 +73,7 @@ Android 扫码确认弹层：
 clothing-store/
 ├── clothing-store-parent/           # 后端 Maven 聚合根，仓库根不放 pom.xml
 │   ├── clothing-store-common/       # Result、ErrorCode、BizException、ClientType
-│   ├── clothing-store-framework/    # Security、JWT、Jackson、全局异常、OpenAPI
+│   ├── clothing-store-framework/    # 认证接入、Jackson、全局异常、OpenAPI
 │   └── clothing-store-server/       # 启动类、auth 业务模块、Lua 脚本、配置
 ├── clothing-store-web/              # Vue 3 前台与扫码登录页（Vite 独立工程）
 │   ├── public/images/               # 从 Figma 导出的图片
@@ -93,17 +94,31 @@ clothing-store/
 - Redis 8.x（本地 6379，无密码）
 - Android SDK Platform 36.1、Build-Tools 36.1.0，模拟器或真机
 - 本机 Docker Desktop 已启动（MySQL 与 Redis 以容器运行）
+- auth-starter 1.0.0 已 `mvn install` 到本地 Maven 仓库
 
 ## 快速开始
+
+### 0. 安装 auth-starter
+
+后端依赖本地仓库里的 `com.example.auth:auth-web:1.0.0`，首次或 starter 更新后执行：
+
+```bash
+cd D:/MyProducts/auth-starter
+mvn install -Dmaven.test.skip=true
+```
 
 ### 1. 初始化数据库
 
 ```bash
 docker cp db/01-schema.sql mysql-8.0:/tmp/01-schema.sql
 docker cp db/02-seed.sql mysql-8.0:/tmp/02-seed.sql
+docker cp db/03-auth-schema.sql mysql-8.0:/tmp/03-auth-schema.sql
 docker exec mysql-8.0 sh -c "mysql -uroot -p123456 < /tmp/01-schema.sql"
 docker exec mysql-8.0 sh -c "mysql -uroot -p123456 < /tmp/02-seed.sql"
+docker exec mysql-8.0 sh -c "mysql -uroot -p123456 clothing_store < /tmp/03-auth-schema.sql"
 ```
+
+`03-auth-schema.sql` 建 `auth_refresh_token`、`auth_user_state`、`auth_audit_log` 三张表，重复执行会报「表已存在」。
 
 种子账号：`alice / Alice@123456`、`bob / Bob@123456`。
 
@@ -163,29 +178,52 @@ debug 变体已放行明文 HTTP，release 不允许。模拟器没有可用摄�
 
 | 配置项 | 说明 | 默认值 |
 | --- | --- | --- |
-| `app.auth.jwt-secret` / 环境变量 `JWT_SECRET` | JWT 签名密钥，至少 32 字节，生产必须替换 | `clothing-store-dev-only-secret-key-32bytes-min` |
-| `app.auth.web-base-url` / 环境变量 `WEB_BASE_URL` | 二维码内容里的 Web 地址 | `http://localhost:5173` |
-| `app.auth.cookie-secure` | Cookie 是否只走 HTTPS，生产必须为 true | `false` |
-| `app.auth.access-ttl-seconds` | access token 有效期 | `900` |
-| `app.auth.refresh-ttl-seconds` | refresh token 有效期 | `604800` |
-| `app.auth.qr-ttl-seconds` | 二维码会话有效期 | `180` |
-| `app.auth.qr-confirm-ttl-seconds` | 确认后留给浏览器兑换的时间 | `60` |
-| `app.auth.qr-poll-interval-ms` | 前端轮询间隔 | `1200` |
+| `app.auth.secret` / 环境变量 `AUTH_SECRET` | JWT 签名密钥，至少 32 字节，生产必须替换 | `clothing-store-dev-only-secret-key-32bytes-min` |
+| `app.auth.clients.app.path` | Android 认证与业务路径前缀 | `/api/app/auth` |
+| `app.auth.clients.web.path` | Web 认证路径前缀，refresh Cookie 的 Path 也取它 | `/api/web/auth` |
+| `app.auth.clients.*.access-ttl` | access token 有效期，上限 30 分钟 | `15m` |
+| `app.auth.clients.*.refresh-absolute-ttl` | refresh token 绝对有效期 | `7d` |
+| `app.auth.cookie.secure` | 固定为 true，配 false 启动失败；开发走 `localhost` | `true` |
+| `app.auth.captcha.enabled` | 滑块总开关，关闭后登录不再要求票据 | `false` |
+| `app.auth.permit-paths` | 额外放行路径 | `/api/auth/qr/**` |
+| `app.qr.web-base-url` / 环境变量 `WEB_BASE_URL` | 二维码内容里的 Web 地址 | `http://localhost:5173` |
+| `app.qr.ttl-seconds` | 二维码会话有效期 | `180` |
+| `app.qr.confirm-ttl-seconds` | 确认后留给浏览器兑换的时间 | `60` |
+| `app.qr.poll-interval-ms` | 前端轮询间隔 | `1200` |
 | `spring.datasource.url` | MySQL 连接 | `jdbc:mysql://localhost:3306/clothing_store` |
 | `spring.data.redis.host` / `port` | Redis 连接 | `localhost` / `6379` |
 | Gradle 属性 `apiBaseUrl` | Android 接口地址，默认取开发机局域网 IP | `http://192.168.0.150:8080/` |
 
 ## 部署指南
 
-1. 后端 `mvn clean package` 后取 `clothing-store-server/target/clothing-store-server-1.0.0.jar`，以 `JWT_SECRET`、`WEB_BASE_URL`、`app.auth.cookie-secure=true` 启动。
+1. 后端 `mvn clean package` 后取 `clothing-store-server/target/clothing-store-server-1.0.0.jar`，以 `AUTH_SECRET`、`WEB_BASE_URL` 启动；`app.auth.cookie.secure` 固定 true，生产必须 HTTPS。
 2. Web `npm run build`，产物在 `clothing-store-web/dist/`。
 3. Nginx 同域提供 SPA 静态文件，`/api` 反代到后端 8080，全站 HTTPS。后端已开启 `server.forward-headers-strategy=framework`，代理后仍能取到真实 IP。
-4. 后端无状态，多实例共享 MySQL 与 Redis，不需要会话粘滞。
+4. 后端无状态，多实例共享 MySQL 与 Redis，不需要会话粘滞；多实例必须给每个实例注入唯一的 `app.auth.worker-id` 与 `app.auth.datacenter-id`，否则雪花主键会冲突。
 5. Android 用 `./gradlew :app:assembleRelease -PapiBaseUrl=https://你的域名/` 打包，release 只允许 HTTPS。
 
 ## API 文档
 
 启动后访问 `http://localhost:8080/swagger-ui.html`。生产环境通过 `springdoc.api-docs.enabled=false` 与 `springdoc.swagger-ui.enabled=false` 关闭。
+
+| 方法 | 路径 | 说明 | 鉴权 |
+| --- | --- | --- | --- |
+| POST | `/api/app/auth/login` | Android 账号密码登录，`grantType=password` 且必带 `deviceId` | 无 |
+| POST | `/api/app/auth/refresh` | 刷新，body 带 `refreshToken` 与同一个 `deviceId` | 无 |
+| POST | `/api/app/auth/logout` | 登出当前会话 | 凭 refresh |
+| GET | `/api/app/auth/sessions` | 当前账号在 App 端的活跃会话 | Bearer(app) |
+| DELETE | `/api/app/auth/sessions/{familyId}` | 踢掉指定会话 | Bearer(app) |
+| POST | `/api/web/auth/refresh` | 浏览器刷新，refresh 从 HttpOnly Cookie 读 | Cookie + 同源 |
+| POST | `/api/web/auth/logout` | 浏览器登出并清 Cookie | Cookie + 同源 |
+| GET | `/api/auth/me` | 当前登录用户 | Bearer(app/web) |
+| POST | `/api/app/qr/{ticket}/scan` | App 扫码登记 | Bearer(app) |
+| POST | `/api/app/qr/{ticket}/confirm` | App 确认登录 | Bearer(app) |
+| POST | `/api/app/qr/{ticket}/cancel` | App 取消登录 | Bearer(app) |
+| POST | `/api/auth/qr/sessions` | 浏览器出码 | 无 |
+| GET | `/api/auth/qr/sessions/{ticket}` | 浏览器轮询状态 | `X-QR-Secret` |
+| POST | `/api/auth/qr/sessions/{ticket}/exchange` | 浏览器兑换，写 refresh Cookie 并返回 access token | `X-QR-Secret` |
+
+`/api/web/auth/login` 对任何 `grantType` 都返回 40108：Web 端只走扫码，不开放密码登录。响应体统一为 `{ code, message, data }`，失败码沿用 auth-starter：40103 端不匹配、40104 账号或密码错误、40105 账号停用、40107 refresh 无效、40109 刷新并发、40111 限流。
 
 ## 验收结果
 
@@ -193,15 +231,17 @@ debug 变体已放行明文 HTTP，release 不允许。模拟器没有可用摄�
 | --- | --- | --- |
 | A1 出码 | 通过 | `/login` 生成二维码，Redis 出现 `cs:auth:qr:{ticket}`，TTL 180 秒 |
 | A2 扫码反馈 | 通过 | 手机 scan 后网页显示 `Scanned by Pixel 10 Pro XL Android 16` |
-| A3 确认登录 | 通过 | `login_log` 新增 `WEB / QR / 成功`，页头显示 `Hi, alice` |
+| A3 确认登录 | 通过 | `login_log` 新增 `WEB / QR / 成功`，`auth_audit_log` 新增 `LOGIN_SUCCESS`，页头显示 `Hi, alice` |
 | A4 取消 | 通过 | 手机 cancel 后网页显示 `Sign-in canceled on your phone`，刷新按钮出现 |
 | A5 过期 | 通过 | 删除会话键模拟过期，网页显示 `This code has expired` |
 | A6 一次性兑换 | 通过 | 重复兑换返回 404；`QrSessionStoreTest` 覆盖 |
 | A7 并发兑换 | 通过 | 20 线程同时兑换，恰好 1 次成功 |
-| A8 登录限流 | 通过 | 连续 5 次错误密码后，第 6 次即使密码正确也返回 429 |
+| A8 登录失败封禁 | 口径变更 | 账号维度只计数并按阈值要求滑块（当前关闭），同一 IP 一小时内失败 60 次封禁 10 分钟。实测 6 次错误密码后正确密码仍可登录，避免账号被恶意锁死 |
 | A9 越权确认 | 通过 | bob 确认 alice 扫过的码返回 40902 |
 
-后端自动化测试共 13 项：
+2026-12-12 认证迁移后复验：curl 走通登录 → 出码 → 扫码 → 确认 → 兑换 → 刷新 → 登出；Chrome 中完成真实扫码登录，刷新页面靠 refresh Cookie 恢复会话，登出后刷新回到未登录。
+
+后端自动化测试共 16 项（8 条扫码链路 + 8 条 QR 状态机）：
 
 ```bash
 cd clothing-store-parent
@@ -224,6 +264,18 @@ A: 检查浏览器是否停留在 `/login` 且页面可见，轮询在标签页�
 
 **Q: 为什么不用 Knife4j？**
 A: `backend-stack` 指定的 `com.baizhukui:knife4j` 在 Maven Central 查不到，改用官方 `springdoc-openapi` 2.8.17，接口文档地址见上一节。
+
+**Q: Web 端刷新页面为什么还保持登录？**
+A: access token 只放内存，刷新后丢失；前端启动时用 HttpOnly 的 `__Secure-co_rt_web` Cookie 调 `/api/web/auth/refresh` 换新 access token。Cookie 的 Path 是 `/api/web/auth`，只有刷新和登出请求会带上它，JS 读不到。
+
+**Q: 连续输错密码为什么没有锁定账号？**
+A: 这是 auth-starter 的取舍：账号维度只累计失败次数并按阈值要求滑块，真正封禁看同一 IP 一小时内的失败量（60 次封 10 分钟），避免攻击者用错误密码把正常账号锁死。当前关闭滑块，所以失败只体现为计数。
+
+**Q: 换手机或清掉 App 数据后刷新失败？**
+A: body 模式刷新必须带与登录时一致的 `deviceId`（App 首次启动生成并存在 DataStore，登出不清）。清 App 数据等于换设备，starter 会按设备不一致处理，需要重新输密码登录。
+
+**Q: 启动报 `app.auth.clients.web 未配置` 或 40108？**
+A: Web 端只用于扫码兑换，`app.auth.clients.web.grants` 必须是空数组 `[]`；配了 `password` 反而会让 `/api/web/auth/login` 变成可用的密码入口。
 
 **Q: Android 构建提示 compileSdk 36.1 不认识？**
 A: 工程用 AGP 9.2.0 的 `compileSdkMinor` 支持 Android 16.1，需使用仓库自带的 Gradle 9.4.1 wrapper，不要用更低版本的 Gradle 打开。
