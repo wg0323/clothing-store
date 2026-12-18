@@ -120,12 +120,12 @@ docker cp db/01-schema.sql mysql-8.0:/tmp/01-schema.sql
 docker cp db/02-seed.sql mysql-8.0:/tmp/02-seed.sql
 # 6. 复制认证建表脚本到容器
 docker cp db/03-auth-schema.sql mysql-8.0:/tmp/03-auth-schema.sql
-# 7. 导入业务表
-docker exec mysql-8.0 sh -c "mysql -uroot -p123456 < /tmp/01-schema.sql"
+# 7. 导入业务表；必须指定 utf8mb4，否则中文注释会按 Windows-1252 解释成乱码
+docker exec mysql-8.0 sh -c "mysql --default-character-set=utf8mb4 -uroot -p123456 < /tmp/01-schema.sql"
 # 8. 导入种子数据，账号 alice / Alice@123456、bob / Bob@123456
-docker exec mysql-8.0 sh -c "mysql -uroot -p123456 < /tmp/02-seed.sql"
+docker exec mysql-8.0 sh -c "mysql --default-character-set=utf8mb4 -uroot -p123456 < /tmp/02-seed.sql"
 # 9. 导入认证表，重复执行会报「表已存在」
-docker exec mysql-8.0 sh -c "mysql -uroot -p123456 clothing_store < /tmp/03-auth-schema.sql"
+docker exec mysql-8.0 sh -c "mysql --default-character-set=utf8mb4 -uroot -p123456 clothing_store < /tmp/03-auth-schema.sql"
 # 10. 进入后端聚合根打包，产物在 clothing-store-server/target/
 cd clothing-store-parent
 mvn clean package
